@@ -60,7 +60,7 @@
 		},
 		{
 			"Name": "DLSS",
-			"Enabled": false,
+			"Enabled": true,
 			"Optional": true
 		},
 		{

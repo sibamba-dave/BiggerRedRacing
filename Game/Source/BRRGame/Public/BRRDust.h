@@ -54,7 +54,7 @@ private:
 	{
 		FVector Last = FVector::ZeroVector;
 		bool bHaveLast = false;
-		double Since = 0;
+		double Since = 0; // cm driven since its last puff
 	};
 	TArray<FRacer> Racers;
 	FRandomStream Random{ 1996 };

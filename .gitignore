@@ -10,6 +10,8 @@ Game/Intermediate/
 Game/Saved/
 Game/DerivedDataCache/
 Game/Plugins/*/Binaries/
+# NVIDIA's plugins, where built for the installed engine (README) - not ours to distribute
+Game/Plugins/NVIDIA/
 Game/Plugins/*/Intermediate/
 Game/.vs/
 Game/*.sln

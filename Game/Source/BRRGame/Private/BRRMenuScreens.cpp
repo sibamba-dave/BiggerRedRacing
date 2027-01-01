@@ -508,14 +508,15 @@ namespace
 				P.Text(FString::Printf(TEXT("LAP %d %s"), L + 1, *Clock(R.LapTimes[L])), 190, LY, 0, -1, Scn.Palette);
 				LY += 10;
 			}
+			constexpr double BestX = 180; // seventeen 8-pixel letters, inside the 320; a new best is the highlighted one
 			if (R.BestLap > 0)
 			{
-				P.Text(FString::Printf(TEXT("BEST LAP %s%s"), *Clock(R.BestLap), R.bNewBestLap ? TEXT(" NEW") : TEXT("")), 190, LY + 6, 0, R.bNewBestLap ? 5 : -1, Scn.Palette);
+				P.Text(FString::Printf(TEXT("BEST LAP %s"), *Clock(R.BestLap)), BestX, LY + 6, 0, R.bNewBestLap ? 5 : -1, Scn.Palette);
 				LY += 10;
 			}
 			if (R.BestRace > 0)
 			{
-				P.Text(FString::Printf(TEXT("BEST RACE %s%s"), *Clock(R.BestRace), R.bNewBestRace ? TEXT(" NEW") : TEXT("")), 190, LY + 6, 0, R.bNewBestRace ? 5 : -1, Scn.Palette);
+				P.Text(FString::Printf(TEXT("BEST RACE %s"), *Clock(R.BestRace)), BestX, LY + 6, 0, R.bNewBestRace ? 5 : -1, Scn.Palette);
 			}
 			if (bChampionship)
 			{

@@ -14,6 +14,7 @@
 #include "Materials/MaterialExpressionSingleLayerWaterMaterialOutput.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionPixelDepth.h"
+#include "Materials/MaterialExpressionDepthFade.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2DArray.h"
 #include "Materials/MaterialExpressionVertexNormalWS.h"
@@ -459,10 +460,17 @@ namespace
 			ColourInputs.Add(MakeTuple(FName(TEXT("L")), (UMaterialExpression*)Blended, 0));
 			ColourInputs.Add(MakeTuple(FName(TEXT("V")), Make(UMaterialExpressionVertexColor::StaticClass(), -1400, 2700), 0));
 			ColourInputs.Add(MakeTuple(FName(TEXT("P")), Position, 0));
+			ColourInputs.Append(BlendInputs.GetData(), 3); // A, B, W: the corners' kinds and weights
 			NewColour = MakeCustomOutputs(Mat, FString(On) + TEXT(
 				"float3 art = C.rgb * lerp(1, T.a * 2, on * 0.55);\n"
 				"float3 v = saturate(V.rgb);\n"
 				"float3 tint = lerp(pow((v + 0.055) / 1.055, 2.4), v / 12.92, step(v, 0.04045));\n"
+				// Snow (EBRRGround 4) is white: the art's violet is its palette's, and a lit surface
+				// of that colour is violet snow. Its light and dark stay, most of its hue goes.
+				"float3 kb = float3(W.x, W.y, saturate(1 - W.x - W.y));\n"
+				"float snow = dot(kb, 1 - saturate(abs(float3(A.x, A.y, B.x) - 4)));\n"
+				"float lum = dot(tint, float3(0.3, 0.59, 0.11));\n"
+				"tint = lerp(tint, float3(0.80, 0.85, 0.91) * lerp(0.5, 1.0, saturate(lum * 2)), snow * 0.8);\n"
 				"float2 q = P.xy / 2600.0;\n"
 				"float2 i = floor(q), f = frac(q); f = f * f * (3 - 2 * f);\n"
 				"float h00 = frac(sin(dot(i, float2(127.1, 311.7))) * 43758.5), h10 = frac(sin(dot(i + float2(1, 0), float2(127.1, 311.7))) * 43758.5);\n"
@@ -566,7 +574,9 @@ namespace
 				  MakeTuple(FName(TEXT("Wet")), Wet, 0) }, Y);
 		};
 		UMaterialEditingLibrary::ConnectMaterialProperty(Part(TEXT("return C.rgb * (1 - R) + (k == 3 ? C.rgb * 16.0 : 0);"), CMOT_Float3, 0), TEXT(""), MP_EmissiveColor);
-		UMaterialEditingLibrary::ConnectMaterialProperty(Part(TEXT("return C.rgb * R * (k == 1 ? 0.35 : k == 3 ? 0.02 : 1.0);"), CMOT_Float3, 100), TEXT(""), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Part(TEXT(
+			// Nothing real is as black as the palette's darks: lit, a floor of 2% keeps shade readable.
+			"return (k == 0 ? lerp(0.02, 1.0, C.rgb) : C.rgb) * R * (k == 1 ? 0.35 : k == 3 ? 0.02 : 1.0);"), CMOT_Float3, 100), TEXT(""), MP_BaseColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Part(TEXT("return R * (k == 1 || k == 2 ? 0.5 : Shine);"), CMOT_Float1, 200), TEXT(""), MP_Specular);
 		// Rain polishes what it soaks (Wet rides R: the classic look stays matte-unlit).
 		UMaterialEditingLibrary::ConnectMaterialProperty(Part(TEXT(
@@ -687,6 +697,12 @@ namespace
 				C->DefaultValue = Value;
 				return C;
 			};
+			// A blade seen from behind is lit as from in front (its normals lean up, as the ground's):
+			// the engine turns a back face's tangent-space normal over, which left half of every tuft
+			// black, and leaves a world-space one alone.
+			Mat->bTangentSpaceNormal = false;
+			UMaterialEditingLibrary::ConnectMaterialProperty(MakeCustom(Mat, TEXT("return normalize(N);"), CMOT_Float3,
+				{ { TEXT("N"), UMaterialEditingLibrary::CreateMaterialExpression(Mat, UMaterialExpressionVertexNormalWS::StaticClass(), -700, 500) } }), TEXT(""), MP_Normal);
 			auto* Rough = Constant(0.8f, 300);
 			Rough->ParameterName = TEXT("Roughness");
 			UMaterialEditingLibrary::ConnectMaterialProperty(Rough, TEXT(""), MP_Roughness);
@@ -975,8 +991,9 @@ namespace
 			UMaterialExpressionCustom* Colour = MakeCustomOutputs(Mat, TEXT(
 				"if (R < 0.5) return float4(A.rgb, A.a > 0.5);\n"
 				"float l = dot(B.rgb, float3(0.3, 0.59, 0.11));\n"
-				"float3 c = lerp(B.rgb, 0.8 + 0.2 * saturate(l * 4), F);\n"
-				"float a = saturate(B.a * 1.3) * 0.6 * lerp(1.0, smoothstep(0.015, 0.1, l), F);\n"
+				// Clods of earth: paler than the art, which was near-black against a daylit sky.
+				"float3 c = lerp(lerp(B.rgb, l, 0.3) * 1.3 + 0.03, 0.8 + 0.2 * saturate(l * 4), F);\n"
+				"float a = saturate(B.a * 1.3) * 0.5 * lerp(1.0, smoothstep(0.015, 0.1, l), F);\n"
 				"return float4(c * L, a);"), CMOT_Float4,
 				{ MakeTuple(FName(TEXT("A")), (UMaterialExpression*)Classic, 5), MakeTuple(FName(TEXT("B")), (UMaterialExpression*)Smooth, 5),
 				  MakeTuple(FName(TEXT("L")), (UMaterialExpression*)Brightness, 0), MakeTuple(FName(TEXT("R")), Remaster, 0),
@@ -1030,7 +1047,7 @@ namespace
 			M.Foam = Mat;
 		}
 		{
-			// The dust haze (ABRRDust): soft round cards in the vertex colour (linear) at a sunlit
+			// The rain's splashes (ABRRWeather), and an older import's dust: soft round cards in the vertex colour (linear) at a sunlit
 			// brightness, as see-through as the vertex alpha, thinned out by a slowly boiling noise.
 			UMaterial* Mat = NewAsset<UMaterial>(Root / TEXT("Materials/M_BRR_Haze"));
 			Mat->SetShadingModel(MSM_Unlit);
@@ -1064,6 +1081,47 @@ namespace
 			UMaterialEditingLibrary::RecompileMaterial(Mat);
 			SaveAsset(Mat);
 			M.Haze = Mat;
+		}
+		{
+			// The dust a car trails (ABRRDust): billows, not balls - three octaves of noise eat into
+			// each card from its rim as it thins, and it fades where it meets the ground or a car
+			// rather than being cut off along a line. A little darker underneath, as a cloud is.
+			UMaterial* Mat = NewAsset<UMaterial>(Root / TEXT("Materials/M_BRR_Dust"));
+			Mat->SetShadingModel(MSM_Unlit);
+			Mat->BlendMode = BLEND_Translucent;
+			Mat->TwoSided = true;
+			UMaterial* Base = Mat;
+			auto Make = [Base](UClass* Class, int32 X, int32 Y) { return UMaterialEditingLibrary::CreateMaterialExpression(Base, Class, X, Y); };
+			UMaterialExpression* Vertex = Make(UMaterialExpressionVertexColor::StaticClass(), -900, 0);
+			UMaterialExpression* Uv = Make(UMaterialExpressionTextureCoordinate::StaticClass(), -900, 150);
+			UMaterialExpression* Time = Make(UMaterialExpressionTime::StaticClass(), -900, 300);
+			auto* Soft = Cast<UMaterialExpressionDepthFade>(Make(UMaterialExpressionDepthFade::StaticClass(), -900, 450));
+			Soft->OpacityDefault = 1.f;
+			Soft->FadeDistanceDefault = 120.f;
+			UMaterialExpressionCustom* Opacity = MakeCustomOutputs(Mat, TEXT(
+				"float2 q = float2(frac(U.x), U.y) - 0.5;\n"
+				"float r = saturate(1 - length(q) * 2);\n"
+				"float2 p = q * 4.0 + floor(U.x) * 7.37 + T * 0.06;\n"
+				"float n = 0, a = 0.55;\n"
+				"for (int o = 0; o < 3; o++)\n"
+				"{\n"
+				"  float2 i = floor(p), f = frac(p);\n"
+				"  f = f * f * (3 - 2 * f);\n"
+				"  float h00 = frac(sin(dot(i, float2(127.1, 311.7))) * 43758.5);\n"
+				"  float h10 = frac(sin(dot(i + float2(1, 0), float2(127.1, 311.7))) * 43758.5);\n"
+				"  float h01 = frac(sin(dot(i + float2(0, 1), float2(127.1, 311.7))) * 43758.5);\n"
+				"  float h11 = frac(sin(dot(i + float2(1, 1), float2(127.1, 311.7))) * 43758.5);\n"
+				"  n += a * lerp(lerp(h00, h10, f.x), lerp(h01, h11, f.x), f.y);\n"
+				"  p = p * 2.1 + 3.7; a *= 0.5;\n"
+				"}\n"
+				"return smoothstep(0.25, 1.0, r * 1.1 + n * 0.7 - 0.15) * smoothstep(0.0, 0.35, r) * A * S;"), CMOT_Float1,
+				{ MakeTuple(FName(TEXT("A")), Vertex, 4), MakeTuple(FName(TEXT("U")), Uv, 0), MakeTuple(FName(TEXT("T")), Time, 0),
+				  MakeTuple(FName(TEXT("S")), (UMaterialExpression*)Soft, 0) }, 0);
+			UMaterialEditingLibrary::ConnectMaterialProperty(Opacity, TEXT(""), MP_Opacity);
+			UMaterialEditingLibrary::ConnectMaterialProperty(MakeCustom(Mat, TEXT("return C.rgb * lerp(1.5, 2.3, saturate(U.y));"), CMOT_Float3,
+				{ { TEXT("C"), Vertex }, { TEXT("U"), Uv } }), TEXT(""), MP_EmissiveColor);
+			UMaterialEditingLibrary::RecompileMaterial(Mat);
+			SaveAsset(Mat);
 		}
 		{
 			// Band index from the view direction's elevation, as ORR's sky shader picks it.

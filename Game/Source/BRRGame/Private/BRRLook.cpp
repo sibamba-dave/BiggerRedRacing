@@ -48,6 +48,7 @@ void ABRRLook::Build(const FVector& SunDirection, UMaterialParameterCollection* 
 	UDirectionalLightComponent* SunLight = CastChecked<UDirectionalLightComponent>(Sun->GetLightComponent());
 	SunLight->SetIntensity(10.f); // lux, the engine's daylight sun with the default atmosphere
 	SunLight->SetAtmosphereSunLight(true);
+	SunLight->SetLightSourceAngle(1.f); // twice the real sun: a shadow softens with its length
 	SunLight->SetDynamicShadowDistanceMovableLight(40000.f);
 
 	Atmosphere = World->SpawnActor<ASkyAtmosphere>(ASkyAtmosphere::StaticClass(), FTransform::Identity, Params);
@@ -83,11 +84,11 @@ void ABRRLook::Build(const FVector& SunDirection, UMaterialParameterCollection* 
 	P.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
 	P.AutoExposureApplyPhysicalCameraExposure = false;
 	P.bOverride_AutoExposureBias = true;
-	P.AutoExposureBias = -1.f; // the sunlit palette art reads washed out at the engine's middle grey
+	P.AutoExposureBias = -0.7f; // the sunlit palette art reads washed out at the engine's middle grey
 	P.bOverride_ColorContrast = true;
-	P.ColorContrast = FVector4(1.1, 1.1, 1.1, 1.0);
+	P.ColorContrast = FVector4(1.04, 1.04, 1.04, 1.0); // more crushed the shadow side to black
 	P.bOverride_ColorSaturation = true;
-	P.ColorSaturation = FVector4(1.15, 1.15, 1.15, 1.0);
+	P.ColorSaturation = FVector4(1.08, 1.08, 1.08, 1.0);
 	P.bOverride_DynamicGlobalIlluminationMethod = true;
 	P.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::Lumen;
 	P.bOverride_ReflectionMethod = true;
@@ -105,7 +106,7 @@ void ABRRLook::Build(const FVector& SunDirection, UMaterialParameterCollection* 
 	P.bOverride_LocalExposureHighlightContrastScale = true;
 	P.LocalExposureHighlightContrastScale = 0.85f;
 	P.bOverride_LocalExposureShadowContrastScale = true;
-	P.LocalExposureShadowContrastScale = 0.7f; // lifts the deep shadow side (dusk read too black)
+	P.LocalExposureShadowContrastScale = 0.6f; // lifts the deep shadow side (dusk read too black)
 	P.bOverride_LensFlareIntensity = true;
 	P.LensFlareIntensity = 0.15f;
 	// MegaLights (stochastic many-light sampling on hardware ray tracing): only this volume asks
@@ -140,8 +141,9 @@ void ABRRLook::SetMood(const FBRRMood& Mood)
 	}
 	// A low sun leaves the shadow side to the sky alone: at its midday strength that read as
 	// near-black at dusk (a play test: "shadows extreme"), so the sky fills harder as the sun sinks.
+	// Midday is over 1 too: the palette art's darks (32, 32, 32) had no detail left in shade.
 	if (SkyLight)
-		SkyLight->GetLightComponent()->SetIntensity(FMath::Lerp(2.2f, 1.f, FMath::Clamp((Mood.SunElevation - 10.f) / 25.f, 0.f, 1.f)));
+		SkyLight->GetLightComponent()->SetIntensity(FMath::Lerp(2.4f, 1.6f, FMath::Clamp((Mood.SunElevation - 10.f) / 25.f, 0.f, 1.f)));
 	// The soaked ground: the materials' blend darkens and polishes by it (classic reads none).
 	if (Collection) UKismetMaterialLibrary::SetScalarParameterValue(GetWorld(), Collection, TEXT("Wetness"), Mood.Wetness);
 	if (SkyLight) SkyLight->GetLightComponent()->RecaptureSky();

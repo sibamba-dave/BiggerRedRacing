@@ -9,8 +9,10 @@ DEFINE_LOG_CATEGORY_STATIC(LogBRRDust, Log, All);
 
 namespace
 {
-	constexpr int32 MaxPuffs = 360;
-	constexpr double PuffSeconds = 0.12;  // a puff per racer every so often at speed
+	constexpr int32 MaxPuffs = 720;
+	// A puff per racer every so far, closer together than a puff is wide: by time, a fast car left
+	// a string of separate balls.
+	constexpr double PuffGap = 200.0;
 	constexpr double MinSpeed = 700.0;    // cm/s before a car raises any
 }
 
@@ -27,7 +29,8 @@ ABRRDust::ABRRDust()
 
 void ABRRDust::Build(const FBRRWorld& World)
 {
-	Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/BRR/Materials/M_BRR_Haze.M_BRR_Haze"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/BRR/Materials/M_BRR_Dust.M_BRR_Dust"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Material) Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/BRR/Materials/M_BRR_Haze.M_BRR_Haze"), nullptr, LOAD_NoWarn | LOAD_Quiet); // an older import
 	if (Material)
 	{
 		// The one section, at capacity, once: frames only refill it (FBRRCardBuffer).
@@ -68,7 +71,7 @@ void ABRRDust::Build(const FBRRWorld& World)
 		if (Dusty[I] < 1.f || Dusty[I] < All[I] * 0.5f) continue;
 		// A cloud of it is paler than the ground: fine dust, lit through.
 		FLinearColor Colour = Sum[I] / Dusty[I];
-		Colour = FMath::Lerp(Colour, FLinearColor(0.82f, 0.78f, 0.72f), 0.65f);
+		Colour = FMath::Lerp(Colour, FLinearColor(0.82f, 0.78f, 0.72f), 0.45f);
 		Colour.A = 1.f;
 		CellDust[I] = Colour;
 		++Cells;
@@ -100,11 +103,15 @@ void ABRRDust::Update(const TArray<FTransform>& Poses, const FVector& CameraRigh
 		const bool bJump = Racer.bHaveLast && FVector::Dist(At, Racer.Last) > 1500.0;
 		Racer.Last = At;
 		Racer.bHaveLast = true;
-		Racer.Since += Dt;
 		const double Speed = Velocity.Size2D();
 		// Rain lays the dust: wet ground raises it slower and thinner, and a downpour hardly any.
 		const double RainDamp = 1.0 - 0.8 * FMath::Clamp(Rain, 0.f, 1.f);
-		if (bJump || Speed < MinSpeed || Racer.Since < PuffSeconds / FMath::Max(RainDamp, 0.1)) continue;
+		if (bJump || Speed < MinSpeed) { Racer.Since = 0; continue; }
+		const double Gap = PuffGap / FMath::Max(RainDamp, 0.1);
+		Racer.Since += Speed * Dt;
+		if (Racer.Since < Gap) continue;
+		const int32 Count = FMath::Min(FMath::FloorToInt32(Racer.Since / Gap), 4); // a slow frame covers several gaps
+		Racer.Since = FMath::Fmod(Racer.Since, Gap);
 		const int32 R = FMath::FloorToInt32(At.X / Cell), C = FMath::FloorToInt32(At.Y / Cell);
 		if (R < 0 || C < 0 || R >= Rows - 1 || C >= Cols - 1 || CellDust[R * Cols + C].A <= 0.f) continue;
 		// Only off the ground: the corner heights between the cell's corners.
@@ -112,20 +119,22 @@ void ABRRDust::Update(const TArray<FTransform>& Poses, const FVector& CameraRigh
 		auto Z = [&](int32 CR, int32 CC) { return double(CornerZ[CR * Cols + CC]); };
 		const double Ground = FMath::Lerp(FMath::Lerp(Z(R, C), Z(R, C + 1), FC), FMath::Lerp(Z(R + 1, C), Z(R + 1, C + 1), FC), FR);
 		if (At.Z - Ground > 250.0) continue;
-		Racer.Since = 0;
-		if (Puffs.Num() >= MaxPuffs) Puffs.RemoveAtSwap(0); // oldest out; draw order is re-sorted below anyway
 		const double Fast = FMath::Clamp((Speed - MinSpeed) / 3000.0, 0.0, 1.0);
 		const FVector Back = -Velocity.GetSafeNormal2D();
-		FPuff& P = Puffs.AddDefaulted_GetRef();
-		P.Position = FVector(At.X, At.Y, Ground + 120.0) + Back * 180.0 + FVector(Back.Y, -Back.X, 0) * Random.FRandRange(-120.0, 120.0);
-		P.Velocity = Velocity * 0.15 + FVector(Random.FRandRange(-40.0, 40.0), Random.FRandRange(-40.0, 40.0), Random.FRandRange(15.0, 40.0));
-		P.Colour = CellDust[R * Cols + C];
-		P.Life = Random.FRandRange(4.0, 6.5);
-		P.Size0 = 150.0 + 100.0 * Fast;
-		// Capped lower than the old 1300: the widest cards were mostly overdraw.
-		P.Size1 = 700.0 + 200.0 * Fast;
-		P.Strength = (0.33 + 0.33 * Fast) * RainDamp;
-		P.Spin = Random.FRandRange(0.f, 1.f);
+		for (int32 K = 0; K < Count; ++K)
+		{
+			if (Puffs.Num() >= MaxPuffs) Puffs.RemoveAtSwap(0); // one of the oldest out; draw order is re-sorted below anyway
+			FPuff& P = Puffs.AddDefaulted_GetRef();
+			P.Position = FVector(At.X, At.Y, Ground + 120.0) + Back * (180.0 + K * Gap) + FVector(Back.Y, -Back.X, 0) * Random.FRandRange(-120.0, 120.0);
+			P.Velocity = Velocity * 0.15 + FVector(Random.FRandRange(-40.0, 40.0), Random.FRandRange(-40.0, 40.0), Random.FRandRange(15.0, 40.0));
+			P.Colour = CellDust[R * Cols + C];
+			P.Life = Random.FRandRange(2.2, 3.8);
+			P.Size0 = 220.0 + 80.0 * Fast;
+			// Capped lower than the old 1300: the widest cards were mostly overdraw.
+			P.Size1 = 700.0 + 200.0 * Fast;
+			P.Strength = (0.25 + 0.25 * Fast) * RainDamp; // they overlap, so each is thin
+			P.Spin = Random.FRandRange(0.f, 1.f);
+		}
 	}
 	for (FPuff& P : Puffs)
 	{

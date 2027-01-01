@@ -450,7 +450,7 @@ FBRRMesh BRR::MakeGrassTuft(int32 Seed)
 		for (int32 K = 0; K < Segments; ++K)
 		{
 			// Darker at the root, where the blades shade each other.
-			const uint8 Low = uint8(FMath::Lerp(150.f, 255.f, float(K) / Segments)), High = uint8(FMath::Lerp(150.f, 255.f, float(K + 1) / Segments));
+			const uint8 Low = uint8(FMath::Lerp(190.f, 255.f, float(K) / Segments)), High = uint8(FMath::Lerp(190.f, 255.f, float(K + 1) / Segments));
 			const FVector3f Facing = FVector3f(-Across.Y, Across.X, 0.f);
 			FBRRVertex Quad[4];
 			const FVector3f P[4] = { At(K, -1), At(K, 1), At(K + 1, 1), At(K + 1, -1) };
@@ -460,7 +460,7 @@ FBRRMesh BRR::MakeGrassTuft(int32 Seed)
 				Quad[I].Position = P[I];
 				Quad[I].Color = FColor(Shade[I], Shade[I], Shade[I]);
 				Quad[I].UV = FVector2f::ZeroVector;
-				Quad[I].Normal = (Facing + FVector3f(0, 0, 0.6f)).GetSafeNormal(); // lit like the ground, not edge-on
+				Quad[I].Normal = (Facing * 0.5f + FVector3f(0, 0, 1.f)).GetSafeNormal(); // lit like the ground, not edge-on
 			}
 			for (const int32 I : { 0, 2, 1, 0, 3, 2 }) S.Vertices.Add(Quad[I]);
 		}
@@ -622,7 +622,8 @@ TArray<BRR::FBRRScatter> BRR::ScatterGround(const FBRRWorld& World, double Reach
 					Item.Scale = Kind == 0 ? Rand.FRandRange(0.7f, 1.3f) : Kind == 1 ? Rand.FRandRange(0.1f, 0.3f) : Kind == 2 ? Rand.FRandRange(0.6f, 1.8f) : Rand.FRandRange(0.4f, 1.0f);
 					Item.Up = Kind == 0 ? (Up + FVector3f::UpVector * 2.f).GetSafeNormal() : Up;
 					// Grass brighter than the ground it grows from (lit through, and over its shadow); stones the ground's.
-					const FLinearColor Linear = FLinearColor::FromSRGBColor(Under);
+					// A tuft takes mostly the face's mean: one dark texel of the art made it a black one.
+					const FLinearColor Linear = Kind == 0 ? FMath::Lerp(FLinearColor::FromSRGBColor(Under), FLinearColor::FromSRGBColor(Average), 0.7f) : FLinearColor::FromSRGBColor(Under);
 					Item.Colour = Kind == 0 ? Linear * Rand.FRandRange(1.3f, 1.8f) : Kind == 3 ? FLinearColor(0.85f, 0.88f, 0.95f) : Linear * Rand.FRandRange(0.8f, 1.1f);
 				}
 			}
