@@ -29,6 +29,10 @@ namespace BRR
 	// colours. OutPlantTriangles marks the decor's triangles that are plants (in section order).
 	BRRFORMATS_API TArray<FBRRTree> FindTrees(const FBRRWorld& World, TBitArray<>& OutPlantTriangles);
 
+	// Marks (adds to) the decor's triangles that are the original's clouds: flat cut-outs hung in the
+	// sky, in its sunset's colours. The remastered look has clouds of its own. Returns their count.
+	BRRFORMATS_API int32 MarkClouds(const FBRRWorld& World, TBitArray<>& InOutTriangles);
+
 	// One tree, in flat vertex colours (no atlas), around its base.
 	BRRFORMATS_API FBRRMesh GrowTree(const FBRRTree& Tree);
 

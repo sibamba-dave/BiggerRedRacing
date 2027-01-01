@@ -1253,7 +1253,7 @@ namespace
 				MI->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(TEXT("AtlasHD")), Up->Key ? Up->Key : Texture);
 				MI->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(TEXT("AtlasDetail")), Up->Value ? Up->Value : Masters.FlatDetail);
 			}
-			if (Surface == ESurface::Effect && World->bSplashes) MI->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Foam")), 1.f);
+			if (Surface == ESurface::Effect && (World->bSplashes || Prefix.StartsWith(TEXT("WATER")))) MI->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Foam")), 1.f);
 			if (bTwoSided)
 			{
 				MI->BasePropertyOverrides.bOverride_TwoSided = true;
@@ -1604,6 +1604,8 @@ bool BRRImport::ImportLevel(const FBRRImportOptions& Options, FString& OutMapPac
 	const FBRRMesh Props = BRR::BuildProps(World, PropTriangles, PropCount);
 	TBitArray<> Rebuilt = PlantTriangles;
 	for (int32 I = 0; I < Rebuilt.Num() && I < PropTriangles.Num(); ++I) Rebuilt[I] = Rebuilt[I] || PropTriangles[I];
+	// ...and without the original's cut-out clouds: dark red rags against a daylit sky.
+	if (const int32 Clouds = BRR::MarkClouds(World, Rebuilt)) UE_LOG(LogBRRImport, Display, TEXT("%s: %d cloud triangles left out"), *Level, Clouds);
 	UStaticMesh* DecorHD = MakeMesh(Assets, FString::Printf(TEXT("SM_%s_DecorHD"), *Level),
 		BRR::SubdivideSmooth(BRR::WithoutPlants(World.Decor, Rebuilt), 2, DecorCrease), false, ESurface::Ground, true);
 	// What the decor collides as, in both looks: the original's scenery without its plants, and
@@ -1714,6 +1716,7 @@ bool BRRImport::ImportLevel(const FBRRImportOptions& Options, FString& OutMapPac
 	}
 	MakeScatterMeshes(Options.DestRoot, Assets.Masters);
 	// The ground effects' sheets: no mesh draws them, the race's particles do (ABRRParticles).
+	UE_LOG(LogBRRImport, Display, TEXT("%s: %d effect sheets, splashes %s"), *Level, World.ParticleAtlasCount, World.bSplashes ? TEXT("yes") : TEXT("no"));
 	for (int32 Page = 0; Page < World.ParticleAtlasCount; ++Page) Assets.MaterialFor(World.ParticleAtlasBase + Page, true, ESurface::Effect);
 	TArray<FVehicleAssets> VehicleAssets;
 	for (const FBRRVehicleMesh& Vehicle : World.Vehicles) VehicleAssets.Add(MakeVehicle(Assets, Vehicle));

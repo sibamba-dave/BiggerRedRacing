@@ -18,6 +18,65 @@ BRR::ETreeKind BRR::TreeKindOf(const FString& Shape)
 	return ETreeKind::None;
 }
 
+namespace
+{
+	struct FTri { const FBRRVertex* V; int32 Section; };
+
+	// The decor's pieces: triangles joined through shared corners (union-find over welded points).
+	TMap<int32, TArray<int32>> DecorPieces(const FBRRMesh& Decor, TArray<FTri>& Tris)
+	{
+		Tris.Reserve(Decor.NumTriangles());
+		for (int32 S = 0; S < Decor.Sections.Num(); ++S)
+			for (int32 T = 0; T + 2 < Decor.Sections[S].Vertices.Num(); T += 3) Tris.Add({ &Decor.Sections[S].Vertices[T], S });
+		TArray<int32> Parent;
+		Parent.SetNumUninitialized(Tris.Num());
+		for (int32 I = 0; I < Tris.Num(); ++I) Parent[I] = I;
+		auto Find = [&](int32 X) { while (Parent[X] != X) { Parent[X] = Parent[Parent[X]]; X = Parent[X]; } return X; };
+		TMap<FIntVector, int32> FirstAt;
+		for (int32 I = 0; I < Tris.Num(); ++I)
+			for (int32 K = 0; K < 3; ++K)
+			{
+				const FVector3f& P = Tris[I].V[K].Position;
+				const FIntVector Key(FMath::RoundToInt32(P.X), FMath::RoundToInt32(P.Y), FMath::RoundToInt32(P.Z));
+				if (const int32* Other = FirstAt.Find(Key)) Parent[Find(I)] = Find(*Other);
+				else FirstAt.Add(Key, I);
+			}
+		TMap<int32, TArray<int32>> Pieces;
+		for (int32 I = 0; I < Tris.Num(); ++I) Pieces.FindOrAdd(Find(I)).Add(I);
+		return Pieces;
+	}
+}
+
+int32 BRR::MarkClouds(const FBRRWorld& World, TBitArray<>& InOut)
+{
+	TArray<FVector2D> Clouds;
+	for (const FBRRPlacement& P : World.Placements)
+		if (P.Shape.StartsWith(TEXT("CLOUD"), ESearchCase::IgnoreCase)) Clouds.Add(FVector2D(P.Location));
+	if (Clouds.IsEmpty()) return 0;
+	InOut.SetNum(FMath::Max(InOut.Num(), World.Decor.NumTriangles()), false);
+
+	// A cloud: a piece at a cloud's placement that hangs clear of everything under it.
+	constexpr double Near = 3000.0;
+	constexpr float Clear = 800.f;
+	TArray<FTri> Tris;
+	int32 Marked = 0;
+	for (const TPair<int32, TArray<int32>>& Piece : DecorPieces(World.Decor, Tris))
+	{
+		FBox3f Box(ForceInit);
+		for (const int32 I : Piece.Value) for (int32 K = 0; K < 3; ++K) Box += Tris[I].V[K].Position;
+		const FVector2D Centre(Box.GetCenter().X, Box.GetCenter().Y);
+		if (!Clouds.ContainsByPredicate([&](const FVector2D& C) { return FVector2D::Distance(C, Centre) < Near; })) continue;
+		float Ground = -MAX_flt;
+		for (const FBRRMeshSection& S : World.Terrain.Sections)
+			for (const FBRRVertex& V : S.Vertices)
+				if (FVector2D::DistSquared(FVector2D(V.Position.X, V.Position.Y), Centre) < 1500.0 * 1500.0) Ground = FMath::Max(Ground, V.Position.Z);
+		if (Box.Min.Z < Ground + Clear) continue;
+		for (const int32 I : Piece.Value) InOut[I] = true;
+		Marked += Piece.Value.Num();
+	}
+	return Marked;
+}
+
 TArray<BRR::FBRRTree> BRR::FindTrees(const FBRRWorld& World, TBitArray<>& OutPlant)
 {
 	TArray<FBRRTree> Trees;
@@ -25,28 +84,8 @@ TArray<BRR::FBRRTree> BRR::FindTrees(const FBRRWorld& World, TBitArray<>& OutPla
 	const int32 Count = Decor.NumTriangles();
 	OutPlant.Init(false, Count);
 	if (Count == 0) return Trees;
-
-	// The pieces: triangles joined through shared corners (union-find over welded points).
-	struct FTri { const FBRRVertex* V; int32 Section; };
 	TArray<FTri> Tris;
-	Tris.Reserve(Count);
-	for (int32 S = 0; S < Decor.Sections.Num(); ++S)
-		for (int32 T = 0; T + 2 < Decor.Sections[S].Vertices.Num(); T += 3) Tris.Add({ &Decor.Sections[S].Vertices[T], S });
-	TArray<int32> Parent;
-	Parent.SetNumUninitialized(Tris.Num());
-	for (int32 I = 0; I < Tris.Num(); ++I) Parent[I] = I;
-	auto Find = [&](int32 X) { while (Parent[X] != X) { Parent[X] = Parent[Parent[X]]; X = Parent[X]; } return X; };
-	TMap<FIntVector, int32> FirstAt;
-	for (int32 I = 0; I < Tris.Num(); ++I)
-		for (int32 K = 0; K < 3; ++K)
-		{
-			const FVector3f& P = Tris[I].V[K].Position;
-			const FIntVector Key(FMath::RoundToInt32(P.X), FMath::RoundToInt32(P.Y), FMath::RoundToInt32(P.Z));
-			if (const int32* Other = FirstAt.Find(Key)) Parent[Find(I)] = Find(*Other);
-			else FirstAt.Add(Key, I);
-		}
-	TMap<int32, TArray<int32>> Pieces;
-	for (int32 I = 0; I < Tris.Num(); ++I) Pieces.FindOrAdd(Find(I)).Add(I);
+	const TMap<int32, TArray<int32>> Pieces = DecorPieces(Decor, Tris);
 
 	// Each piece to the nearest placement (by its footprint).
 	TMap<int32, TArray<int32>> ByPlacement; // placement -> triangles

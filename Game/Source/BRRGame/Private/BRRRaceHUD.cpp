@@ -215,7 +215,9 @@ void ABRRRaceHUD::DrawHUD()
 		};
 		if (Boost.Mode == 1)
 		{
-			for (int32 I = 0; I < Boost.Count; ++I) At(I < Boost.Left ? Pip : PipSpent, 546.f + 18.f * I, 84.f);
+			// Four end at the margin; a vehicle with more starts further left, or they run off the edge.
+			const float First = 546.f - 18.f * FMath::Max(Boost.Count - 4, 0);
+			for (int32 I = 0; I < Boost.Count; ++I) At(I < Boost.Left ? Pip : PipSpent, First + 18.f * I, 84.f);
 		}
 		else if (Boost.Mode == 2)
 		{
