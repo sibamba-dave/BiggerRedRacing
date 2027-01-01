@@ -189,6 +189,16 @@ void ABRRRaceGameMode::StartPlay()
 	if (!BuildRace(Error))
 	{
 		UE_LOG(LogBRRRace, Error, TEXT("Cannot race %s: %s"), *LevelName, *Error);
+		Race.Reset(); // half built: nothing may tick or draw it
+		const FString Message = FString::Printf(TEXT("Cannot race %s: %s"), *LevelName, *Error);
+		if (UBRRGameInstance* G = GetGameInstance<UBRRGameInstance>(); G && G->bRaceFromMenu)
+		{
+			// Back to the menus, which say why: with no race there is nothing here to leave it by.
+			G->LastResult = FBRRRaceResult();
+			G->RaceError = Message;
+			G->ReturnToFrontEnd();
+		}
+		else if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 60.f, FColor::Red, Message);
 		return;
 	}
 	bPreview = UGameplayStatics::HasOption(OptionsString, TEXT("Preview"));
@@ -524,11 +534,17 @@ void ABRRRaceGameMode::Tick(float DeltaSeconds)
 	BRRAudio::SetReverb(Look && Look->IsRemastered() && CVarTunnelEcho.GetValueOnGameThread() != 0 ? float(1.0 - Race->PlayerCameraOpenness()) * 0.55f : 0.f);
 	if (const double Knock = PlayerCar->TakeImpactSpeed(); Knock > 0) Race->ReportPlayerImpact(Knock, PlayerCar->ImpactPoint);
 	if (PlayerCar->TakeRecovered()) Race->ReportPlayerRecovered();
-	const FTransform PlayerPose = PlayerCar->GetBodyOriginTransform();
-	const FVector PlayerVelocity = PlayerCar->GetVelocity();
+	FTransform PlayerPose = PlayerCar->GetBodyOriginTransform();
+	FVector PlayerVelocity = PlayerCar->GetVelocity();
 	if (!bHaveLastPlayer) LastPlayerPose = PlayerPose, LastPlayerVelocity = PlayerVelocity, bHaveLastPlayer = true;
+	// Chaos steps no more than MaxPhysicsDeltaTime a frame, so on a longer frame the player's car
+	// falls behind the clock. The race falls behind with it: the ghosts and the lap times would
+	// otherwise run on at full speed against a car in slow motion. (A player on the original's
+	// physics is stepped by the race itself and needs no such cap.)
+	const double RaceDelta = PlayerCar->IsSimulated() ? double(DeltaSeconds)
+		: FMath::Min(double(DeltaSeconds), double(UPhysicsSettings::Get()->MaxPhysicsDeltaTime));
 	double TickAt = -Accumulator; // seconds into this frame of the next tick, less one tick
-	Accumulator = FMath::Min(Accumulator + DeltaSeconds, MaxTicksPerFrame * FBRRRace::TickSeconds);
+	Accumulator = FMath::Min(Accumulator + RaceDelta, MaxTicksPerFrame * FBRRRace::TickSeconds);
 	while (Accumulator >= FBRRRace::TickSeconds)
 	{
 		Accumulator -= FBRRRace::TickSeconds;
@@ -536,7 +552,7 @@ void ABRRRaceGameMode::Tick(float DeltaSeconds)
 		// Two ticks in one frame must not both see the frame's end: the camera's rope would be
 		// dragged in uneven steps and the car judder in the picture.
 		TickAt += FBRRRace::TickSeconds;
-		const double F = DeltaSeconds > 0 ? FMath::Clamp(TickAt / DeltaSeconds, 0.0, 1.0) : 1.0;
+		const double F = RaceDelta > 0 ? FMath::Clamp(TickAt / RaceDelta, 0.0, 1.0) : 1.0;
 		const FTransform AtTick(FQuat::Slerp(LastPlayerPose.GetRotation(), PlayerPose.GetRotation(), F),
 			FMath::Lerp(LastPlayerPose.GetLocation(), PlayerPose.GetLocation(), F));
 		if (PlayerCar->IsSimulated())
@@ -565,6 +581,9 @@ void ABRRRaceGameMode::Tick(float DeltaSeconds)
 			if (UPrimitiveComponent* Body = Cast<UPrimitiveComponent>(PlayerCar->GetRootComponent()))
 			{
 				Body->SetPhysicsLinearVelocity(FVector(Bounce.X, Bounce.Y, Body->GetPhysicsLinearVelocity().Z));
+				// A second tick this frame starts from the bounce, not from the speed before it.
+				PlayerVelocity.X = LastPlayerVelocity.X = Bounce.X;
+				PlayerVelocity.Y = LastPlayerVelocity.Y = Bounce.Y;
 			}
 		}
 		FVector2D Shove;
@@ -574,6 +593,9 @@ void ABRRRaceGameMode::Tick(float DeltaSeconds)
 			if (UPrimitiveComponent* Body = Cast<UPrimitiveComponent>(PlayerCar->GetRootComponent()))
 			{
 				PlayerCar->AddActorWorldOffset(FVector(Shove, 0), /*bSweep=*/false, nullptr, ETeleportType::TeleportPhysics);
+				// A second tick this frame sees the car already pushed out, or it is pushed twice.
+				PlayerPose.AddToTranslation(FVector(Shove, 0));
+				LastPlayerPose.AddToTranslation(FVector(Shove, 0));
 				FVector Angular = Body->GetPhysicsAngularVelocityInDegrees();
 				Angular.Z = Spin;
 				Body->SetPhysicsAngularVelocityInDegrees(Angular);
@@ -665,7 +687,14 @@ void ABRRRaceGameMode::Tick(float DeltaSeconds)
 	{
 		if (const APlayerController* PC = GetWorld()->GetFirstPlayerController())
 		{
-			if (PC->WasInputKeyJustPressed(EKeys::F5)) CVarLook->Set(Look->IsRemastered() ? 0 : 1, ECVF_SetByConsole);
+			if (PC->WasInputKeyJustPressed(EKeys::F5))
+			{
+				// At the priority the variable already has: any higher and the graphics menu could
+				// not set it again. The menu's own setting follows, so the two agree.
+				const int32 Want = Look->IsRemastered() ? 0 : 1;
+				CVarLook->Set(Want, EConsoleVariableFlags(uint32(CVarLook->GetFlags()) & uint32(ECVF_SetByMask)));
+				if (UBRRGameInstance* G = GetGameInstance<UBRRGameInstance>()) G->Look = Want;
+			}
 			if (Photo && (PC->WasInputKeyJustPressed(EKeys::P) || (PhotoAt >= 0 && RaceClock >= PhotoAt)))
 			{
 				const FString Name = FString::Printf(TEXT("Photo_%s_%s.png"), *LevelName, *FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S")));
@@ -784,18 +813,19 @@ void ABRRRaceGameMode::UpdateRaceEnd()
 	UBRRGameInstance* G = GetGameInstance<UBRRGameInstance>();
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	if (!G || !G->bRaceFromMenu || !PC) return;
-	if (PC->WasInputKeyJustPressed(EKeys::Escape) || PC->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right)
-		|| (bPreview && (PC->WasInputKeyJustPressed(EKeys::Enter) || PC->WasInputKeyJustPressed(EKeys::SpaceBar))))
+	const int32 Me = Race->PlayerIndex();
+	const bool bFinished = !bPreview && Race->Status(Me).bFinished;
+	const bool bLeave = PC->WasInputKeyJustPressed(EKeys::Escape) || PC->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right);
+	// Leaving gives an unfinished race up; a finished one keeps its result (below).
+	if ((bLeave && !bFinished) || (bPreview && (PC->WasInputKeyJustPressed(EKeys::Enter) || PC->WasInputKeyJustPressed(EKeys::SpaceBar))))
 	{
 		G->LastResult = FBRRRaceResult();
 		G->ReturnToFrontEnd();
 		return;
 	}
-	if (bPreview) return;
-	const int32 Me = Race->PlayerIndex();
-	if (!Race->Status(Me).bFinished) return;
+	if (!bFinished) return;
 	if (FinishedAt < 0) FinishedAt = RaceClock;
-	if (RaceClock - FinishedAt < 5.0) return;
+	if (!bLeave && RaceClock - FinishedAt < 5.0) return; // leaving only skips the wait
 
 	FBRRRaceResult& R = G->LastResult;
 	R = FBRRRaceResult();

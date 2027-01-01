@@ -98,8 +98,8 @@ public:
 	TOptional<FBRRDriveInput> ScriptedInput; // drive-test / autopilot override
 
 	// Enhanced Input: the driving as rebindable actions (created at possession with the classic
-	// defaults mapped; ReadPlayerInput polls them alongside the raw keys, so nothing changes until
-	// a mapping does).
+	// defaults mapped; ReadPlayerInput polls them, and the raw keys only where Enhanced Input is
+	// missing).
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
 	// The boost key as last read (false while the controls are locked); the race runs the boost.

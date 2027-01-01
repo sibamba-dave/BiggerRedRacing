@@ -39,6 +39,9 @@ struct FBRRChampionship
 	int32 Wins = 0;
 	TArray<FString> Raced;      // this round's
 	EOutcome Last = EOutcome::Racing;
+	// The last race's round as it stood after it, for the results screen: a round won has by then
+	// given way to the next, its wins back to 0.
+	int32 LastWins = 0, LastNeed = 0;
 };
 
 // What carries across the front end and the races: the race asked for, its result, the
@@ -67,6 +70,7 @@ public:
 	bool bRaceFromMenu = false;  // a race started here goes back here; one started directly does not
 	bool bIntroShown = false;
 	FBRRRaceResult LastResult;   // set by the race, read by RESULSCN
+	FString RaceError;           // why the last race could not start; the front end shows it
 
 	// --- the championship
 	FBRRChampionship Champ;

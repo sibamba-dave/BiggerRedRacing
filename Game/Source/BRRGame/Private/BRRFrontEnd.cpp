@@ -13,7 +13,9 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "CanvasItem.h"
 #include "Engine/Canvas.h"
+#include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -600,4 +602,13 @@ void ABRRFrontEndGameMode::Draw(UCanvas* Canvas)
 		P.Entry(T.Key, T.Font, S->Scn.Palette.Num() == 256 ? S->Scn.Palette : DefaultPalette, FVector2D::ZeroVector, bFocused ? 5 : -2, (Row++ & 1) * 2);
 	}
 	S->Draw(P);
+
+	// A race that could not start came straight back here: say why for a while, in the engine's
+	// own font (the original's has no glyphs for a path or an underscore).
+	if (const FString& Why = Game()->RaceError; !Why.IsEmpty() && Clock < 15.0 && GEngine)
+	{
+		FCanvasTextItem Item(FVector2D(16, 16), FText::FromString(Why), GEngine->GetMediumFont(), FLinearColor(1.f, 0.25f, 0.2f));
+		Item.EnableShadow(FLinearColor::Black);
+		Canvas->DrawItem(Item);
+	}
 }

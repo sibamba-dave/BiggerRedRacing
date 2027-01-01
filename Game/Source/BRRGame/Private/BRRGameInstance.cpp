@@ -142,6 +142,7 @@ void UBRRGameInstance::StartRace(const FString& InLevel, const FString& InVehicl
 	bPreview = bInPreview;
 	bRaceFromMenu = true;
 	LastResult = FBRRRaceResult();
+	RaceError.Reset();
 	FString Options = InVehicle.IsEmpty() ? FString() : FString::Printf(TEXT("Vehicle=%s"), *InVehicle);
 	if (bInPreview) Options += Options.IsEmpty() ? TEXT("Preview") : TEXT("?Preview");
 	UGameplayStatics::OpenLevel(this, FName(*FString::Printf(TEXT("/Game/BRR/%s/L_%s"), *InLevel, *InLevel)), true, Options);
@@ -199,6 +200,8 @@ FBRRChampionship::EOutcome UBRRGameInstance::RecordChampionshipRace(const FStrin
 	Champ.Raced.AddUnique(RacedLevel);
 	if (Place == 1) ++Champ.Wins;
 	const int32 Need = RoundNeed();
+	Champ.LastWins = Champ.Wins;
+	Champ.LastNeed = Need;
 	EOutcome Out = EOutcome::Racing;
 	if (Champ.Wins >= Need && IsFinalRound()) Out = EOutcome::Champion;
 	else if (Champ.Wins >= Need) Out = EOutcome::NextRound;

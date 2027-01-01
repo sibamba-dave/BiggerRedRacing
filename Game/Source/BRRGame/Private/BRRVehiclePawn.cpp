@@ -406,7 +406,7 @@ void ABRRVehiclePawn::SetupPlayerInputComponent(UInputComponent* PlayerInputComp
 {
 	Super::SetupPlayerInputComponent(PlayerInputComponent);
 	// The driving as Enhanced Input actions, with the classic defaults mapped: remapping the
-	// context is all a rebinding screen will need. The raw keys below stay as the fallback.
+	// context is all a rebinding screen will need (ReadPlayerInput).
 	const APlayerController* PC = Cast<APlayerController>(GetController());
 	const ULocalPlayer* LP = PC ? PC->GetLocalPlayer() : nullptr;
 	UEnhancedInputLocalPlayerSubsystem* Sub = LP ? ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LP) : nullptr;
@@ -419,8 +419,11 @@ void ABRRVehiclePawn::SetupPlayerInputComponent(UInputComponent* PlayerInputComp
 		return A;
 	};
 	SteerAction = Action(EInputActionValueType::Axis1D);
-	AccelAction = Action(EInputActionValueType::Boolean);
-	BrakeAction = Action(EInputActionValueType::Boolean);
+	// Left and right held together cancel out, as the original has it, rather than one winning.
+	SteerAction->AccumulationBehavior = EInputActionAccumulationBehavior::Cumulative;
+	// Axes, not buttons: as a button, a trigger's slightest touch would be full throttle.
+	AccelAction = Action(EInputActionValueType::Axis1D);
+	BrakeAction = Action(EInputActionValueType::Axis1D);
 	HandbrakeAction = Action(EInputActionValueType::Boolean);
 	BoostAction = Action(EInputActionValueType::Boolean);
 	auto Map = [this](UInputAction* A, const FKey& Key, bool bNegate = false)
@@ -452,27 +455,30 @@ FBRRDriveInput ABRRVehiclePawn::ReadPlayerInput() const
 	FBRRDriveInput In;
 	const APlayerController* PC = Cast<APlayerController>(GetController());
 	if (!PC) return In;
+	constexpr float TriggerThreshold = 0.3f, StickThreshold = 0.35f;
+	// The actions alone, so a key mapped away is let go of.
+	const ULocalPlayer* LP = PC->GetLocalPlayer();
+	const UEnhancedInputLocalPlayerSubsystem* Sub = LP ? ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LP) : nullptr;
+	if (const UEnhancedPlayerInput* Enhanced = Sub && SteerAction ? Sub->GetPlayerInput() : nullptr)
+	{
+		const float Axis = Enhanced->GetActionValue(SteerAction).Get<float>();
+		In.bLeft = Axis < -StickThreshold;
+		In.bRight = Axis > StickThreshold;
+		In.bAccel = Enhanced->GetActionValue(AccelAction).Get<float>() > TriggerThreshold;
+		In.bBrake = Enhanced->GetActionValue(BrakeAction).Get<float>() > TriggerThreshold;
+		In.bHandbrake = Enhanced->GetActionValue(HandbrakeAction).Get<bool>();
+		In.bBoost = Enhanced->GetActionValue(BoostAction).Get<bool>();
+		return In;
+	}
+	// No Enhanced Input on this player: the same defaults, read raw.
 	auto Down = [PC](const FKey& Key) { return PC->IsInputKeyDown(Key); };
-	In.bAccel = Down(EKeys::Up) || Down(EKeys::W) || PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis) > 0.3f;
-	In.bBrake = Down(EKeys::Down) || Down(EKeys::S) || PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis) > 0.3f;
+	In.bAccel = Down(EKeys::Up) || Down(EKeys::W) || PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis) > TriggerThreshold;
+	In.bBrake = Down(EKeys::Down) || Down(EKeys::S) || PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis) > TriggerThreshold;
 	const float StickX = PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftX);
-	In.bLeft = Down(EKeys::Left) || Down(EKeys::A) || StickX < -0.35f;
-	In.bRight = Down(EKeys::Right) || Down(EKeys::D) || StickX > 0.35f;
+	In.bLeft = Down(EKeys::Left) || Down(EKeys::A) || StickX < -StickThreshold;
+	In.bRight = Down(EKeys::Right) || Down(EKeys::D) || StickX > StickThreshold;
 	In.bHandbrake = Down(EKeys::SpaceBar) || Down(EKeys::Gamepad_FaceButton_Left);
 	In.bBoost = Down(EKeys::LeftShift) || Down(EKeys::RightShift) || Down(EKeys::Gamepad_FaceButton_Bottom);
-	// The actions say the same thing until someone remaps them; then they win.
-	if (const ULocalPlayer* LP = PC->GetLocalPlayer())
-		if (const UEnhancedInputLocalPlayerSubsystem* Sub = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LP); Sub && SteerAction)
-			if (const UEnhancedPlayerInput* Enhanced = Sub->GetPlayerInput())
-			{
-				const float Axis = Enhanced->GetActionValue(SteerAction).Get<float>();
-				In.bLeft |= Axis < -0.35f;
-				In.bRight |= Axis > 0.35f;
-				In.bAccel |= Enhanced->GetActionValue(AccelAction).Get<bool>();
-				In.bBrake |= Enhanced->GetActionValue(BrakeAction).Get<bool>();
-				In.bHandbrake |= Enhanced->GetActionValue(HandbrakeAction).Get<bool>();
-				In.bBoost |= Enhanced->GetActionValue(BoostAction).Get<bool>();
-			}
 	return In;
 }
 

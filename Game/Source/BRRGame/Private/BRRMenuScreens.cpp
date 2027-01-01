@@ -519,8 +519,8 @@ namespace
 			}
 			if (bChampionship)
 			{
-				P.Text(FString::Printf(TEXT("%d"), G->Champ.Wins), 180, 90, 1, 5, Scn.Palette);
-				P.Text(FString::Printf(TEXT("%d"), FMath::Max(G->RoundNeed() - G->Champ.Wins, 0)), 200, 130, 1, 5, Scn.Palette);
+				P.Text(FString::Printf(TEXT("%d"), G->Champ.LastWins), 180, 90, 1, 5, Scn.Palette);
+				P.Text(FString::Printf(TEXT("%d"), FMath::Max(G->Champ.LastNeed - G->Champ.LastWins, 0)), 200, 130, 1, 5, Scn.Palette);
 			}
 		}
 		virtual void OnBox(int32 Id) override
