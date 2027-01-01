@@ -124,9 +124,10 @@ not the level's palette colours (export `T_<LEVEL>_Palette` from the import as t
   speed, skims the ground on a wide screen. `brr.LogPerf 1` logs the frame rate and the race's
   pace against the wall clock.
 
-NVIDIA's DLSS 4.5 plugins for UE 5.8 (DLSS, Streamline and its parts) go in the engine, e.g.
-`Engine/Plugins/Marketplace/NVIDIA/`; the project enables `DLSS` and `Streamline`. They are not part
-of this repository.
+NVIDIA's DLSS plugins for UE 5.9 (DLSS, Streamline and its parts) go in the engine, e.g.
+`Engine/Plugins/Marketplace/NVIDIA/`; set `DLSS` and `Streamline` to enabled
+in `Game/BiggerRedRacing.uproject` to use them. They are off for now: built for another 5.9 build than
+the installed engine, they stop the project starting. They are not part of this repository.
 
 Photo mode (P in a race): the race pauses, the path tracer gathers `brr.PhotoSamples` (512) samples
 per pixel at full resolution, the engine's denoiser cleans them, and the still is saved without the

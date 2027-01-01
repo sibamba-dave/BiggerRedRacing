@@ -60,12 +60,12 @@
 		},
 		{
 			"Name": "DLSS",
-			"Enabled": true,
+			"Enabled": false,
 			"Optional": true
 		},
 		{
 			"Name": "Streamline",
-			"Enabled": true,
+			"Enabled": false,
 			"Optional": true
 		}
 	]
