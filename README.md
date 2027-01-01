@@ -1,13 +1,13 @@
 # Bigger Red Racing
 
-A UE 5.8 rebuild of *Big Red Racing* (Big Red Software / Domark, 1996). Phase A is a faithful rebuild; Phase B modernises it (Lumen/HW ray tracing, DLSS, upgraded assets).
+A UE 5.9 rebuild of *Big Red Racing* (Big Red Software / Domark, 1996). Phase A is a faithful rebuild; Phase B modernises it (Lumen/HW ray tracing, DLSS, upgraded assets).
 
 **No original game data is included or distributed.** Point the project at your own copy of the game's `RACING` folder:
 - set `BRR_DATA_DIR`, or
 - edit `[BRR] DataDir` in `Game/Config/DefaultGame.ini` (default: `../Big Red Racing - RIP/RACING`).
 
 ## Layout
-- `Game/` – UE 5.8 C++ project
+- `Game/` – UE 5.9 C++ project
   - `Source/BRRFormats` – parsers for the original file formats (runtime, no engine deps beyond Core)
   - `Source/BRRGame` – gameplay: the race game mode (`ABRRRaceGameMode`, default for every map),
     the player's Chaos car fitted to the original's handling (`ABRRVehiclePawn`, see
@@ -21,7 +21,7 @@ A UE 5.8 rebuild of *Big Red Racing* (Big Red Software / Domark, 1996). Phase A 
 
 ## Build & test
 ```
-D:\Games\UE_5.8\Engine\Build\BatchFiles\Build.bat BiggerRedRacingEditor Win64 Development -Project=%CD%\Game\BiggerRedRacing.uproject
+D:\Games\UE_5.9\Engine\Build\BatchFiles\Build.bat BiggerRedRacingEditor Win64 Development -Project=%CD%\Game\BiggerRedRacing.uproject
 UnrealEditor-Cmd.exe Game\BiggerRedRacing.uproject -ExecCmds="Automation RunTests BRR;Quit" -unattended -NullRHI
 ```
 

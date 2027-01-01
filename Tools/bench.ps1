@@ -14,7 +14,7 @@ param(
     [int]$Seed = 1234,
     [int]$Seconds = 90,
     [string]$Label = "bench",
-    [string]$Editor = "D:\Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe",
+    [string]$Editor = "D:\Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe",
     [switch]$Insights,
     [switch]$OffScreen
 )

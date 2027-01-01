@@ -1,6 +1,6 @@
 {
 	"FileVersion": 3,
-	"EngineAssociation": "5.8",
+	"EngineAssociation": "5.9",
 	"Category": "",
 	"Description": "Faithful UE5 rebuild of Big Red Racing (1996)",
 	"Modules": [
@@ -53,17 +53,20 @@
 		{
 			"Name": "VibeUE",
 			"Enabled": true,
+			"Optional": true,
 			"TargetAllowList": [
 				"Editor"
 			]
 		},
 		{
 			"Name": "DLSS",
-			"Enabled": true
+			"Enabled": true,
+			"Optional": true
 		},
 		{
 			"Name": "Streamline",
-			"Enabled": true
+			"Enabled": true,
+			"Optional": true
 		}
 	]
 }
